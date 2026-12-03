@@ -1,0 +1,40 @@
+name: Live DataGolf tracking
+
+# Hero World Challenge, Dec 3-6 2026. Every 10 minutes from 10am to 6:50pm ET
+# (15:00-23:50 UTC). GitHub can start scheduled runs a few minutes late.
+on:
+  schedule:
+    - cron: "*/10 15-23 3-6 12 *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-datagolf
+  cancel-in-progress: false
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Pull DataGolf in-play feed
+        env:
+          DATAGOLF_KEY: ${{ secrets.DATAGOLF_KEY }}
+        run: python3 scripts/live_hero.py live/hero.json
+      - name: Commit if changed
+        run: |
+          git add live/hero.json
+          if git diff --cached --quiet; then echo "No change."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Live DataGolf update"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
