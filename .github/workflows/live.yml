@@ -6,6 +6,12 @@ on:
   schedule:
     - cron: "*/10 15-23 3-6 12 *"
   workflow_dispatch:
+  # Also run when the tracker itself changes, so a fix is tested at once.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/live.yml
+      - scripts/live_hero.py
 
 permissions:
   contents: write

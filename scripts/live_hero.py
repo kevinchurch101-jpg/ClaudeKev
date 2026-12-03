@@ -9,6 +9,7 @@ stretches make no commits.
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -24,8 +25,17 @@ def get(path, **params):
     params.update(key=KEY, file_format="json")
     url = BASE + path + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "claudekev-live"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read()[:300].decode("utf-8", "replace").replace(KEY, "***") if KEY else ""
+        # ::error:: shows up in the run summary, readable without the logs.
+        print(f"::error::DataGolf {path} returned HTTP {e.code}: {body}")
+        sys.exit(1)
+    except (urllib.error.URLError, ValueError) as e:
+        print(f"::error::DataGolf {path} failed: {str(e).replace(KEY, '***') if KEY else e}")
+        sys.exit(1)
 
 
 def first_last(name):
@@ -100,7 +110,8 @@ def build(plain, dh):
 
 def main():
     if not KEY:
-        sys.exit("DATAGOLF_KEY is not set")
+        print("::error::DATAGOLF_KEY is not set (add it under Settings > Secrets and variables > Actions)")
+        sys.exit(1)
     plain = get("preds/in-play", tour=TOUR, dead_heat="no", odds_format="percent")
     dh = get("preds/in-play", tour=TOUR, dead_heat="yes", odds_format="percent")
     new = build(plain, dh)
@@ -112,13 +123,15 @@ def main():
         old = {}
     strip = lambda d: {k: v for k, v in d.items() if k != "fetched"}
     if strip(old) == strip(new):
-        print("No change from DataGolf; file left alone.")
+        print(f"::notice::No change from DataGolf ({new['event']!r}, round {new.get('round')}, {new['status']})")
         return
     new["fetched"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
     with open(OUT, "w") as f:
         json.dump(new, f, separators=(",", ":"))
-    print(f"Wrote {OUT}: {new['event']!r}, status {new['status']}, {len(new['players'])} players")
+    lead = new["players"][0] if new["players"] else {}
+    print(f"::notice::Wrote {OUT}: {new['event']!r}, round {new.get('round')}, status {new['status']}, "
+          f"{len(new['players'])} players, leader {lead.get('name')} {lead.get('pos')} {lead.get('total')}, DG updated {new.get('dg_updated')}")
 
 
 if __name__ == "__main__":
